@@ -393,6 +393,39 @@ tokio::task_local! {
 }
 
 tokio::task_local! {
+    /// Earlier turns of the conversation this turn continues, oldest first.
+    /// Scoped by the gateway around a tenant webhook turn and consumed once
+    /// through [`take_prior_turns`].
+    pub static PRIOR_TURNS: parking_lot::Mutex<Vec<zeroclaw_providers::ChatMessage>>;
+}
+
+/// The earlier turns for this task, emptied on read so that only the
+/// conversation's own turn sees them, never a sub-turn it spawns inline.
+pub fn take_prior_turns() -> Vec<zeroclaw_providers::ChatMessage> {
+    PRIOR_TURNS
+        .try_with(|turns| std::mem::take(&mut *turns.lock()))
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod prior_turns_tests {
+    use super::{PRIOR_TURNS, take_prior_turns};
+    use zeroclaw_providers::ChatMessage;
+
+    #[tokio::test]
+    async fn prior_turns_are_handed_out_once_and_only_inside_the_scope() {
+        assert!(take_prior_turns().is_empty());
+        let turns = parking_lot::Mutex::new(vec![ChatMessage::user("earlier")]);
+        PRIOR_TURNS
+            .scope(turns, async {
+                assert_eq!(take_prior_turns().len(), 1);
+                assert!(take_prior_turns().is_empty());
+            })
+            .await;
+    }
+}
+
+tokio::task_local! {
     /// The caller's own OpenRouter key (BYOK) on a turn that has NO tenant
     /// overlay: the bridge's operator-style callers (assistant, blueprint,
     /// workflow generate/edit) send `X-Provider-Key` without `X-Tenant-Id`, so

@@ -52,6 +52,7 @@ pub mod principal_gate;
 pub mod redis_rate_limiter;
 mod relay_ingress;
 pub mod security_headers;
+mod session_history;
 pub mod session_queue;
 pub mod sse;
 pub mod static_files;
@@ -4894,6 +4895,24 @@ mod turn_origin_tests {
     }
 }
 
+/// The history this turn continues, or `None` for operator traffic and turns
+/// that are not a conversation (see [`session_history::is_conversation_turn`]).
+fn webhook_history(
+    state: &AppState,
+    tenant_ctx: Option<&zeroclaw_runtime::agent::tenant::TenantContext>,
+    session_id: Option<&str>,
+    message: &str,
+    room_turn: bool,
+    unattended: bool,
+) -> Option<session_history::Thread> {
+    let (tenant, session) = (tenant_ctx?, session_id?);
+    if !session_history::is_conversation_turn(session, message, room_turn, unattended) {
+        return None;
+    }
+    let data_dir = state.config.read().data_dir.clone();
+    session_history::open(&data_dir, &tenant.tenant_id, session)
+}
+
 async fn handle_webhook(
     State(state): State<AppState>,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
@@ -4942,6 +4961,15 @@ async fn handle_webhook(
     // ADR-021 §4.3: an unattended tenant turn can end quietly or as failed.
     let run_cell = (unattended && tenant_ctx.is_some())
         .then(|| std::sync::Arc::new(parking_lot::Mutex::new(None)));
+    let thread = webhook_history(
+        &state,
+        tenant_ctx.as_deref(),
+        session_id.as_deref(),
+        &message,
+        room_turn,
+        unattended,
+    );
+    let prior_turns = thread.as_ref().map(session_history::Thread::load);
     let chat = Box::pin(
         zeroclaw_runtime::agent::tenant::PROVIDER_KEY_OVERRIDE.scope(
             provider_key,
@@ -4954,12 +4982,18 @@ async fn handle_webhook(
             ),
         ),
     );
-    let outcome = zeroclaw_runtime::agent::tenant::TEAM_ACTIONS
+    let outcome = zeroclaw_runtime::agent::tenant::PRIOR_TURNS
         .scope(
-            team_cell.clone(),
-            zeroclaw_runtime::agent::tenant::RUN_OUTCOME.scope(run_cell.clone(), chat),
+            parking_lot::Mutex::new(prior_turns.unwrap_or_default()),
+            zeroclaw_runtime::agent::tenant::TEAM_ACTIONS.scope(
+                team_cell.clone(),
+                zeroclaw_runtime::agent::tenant::RUN_OUTCOME.scope(run_cell.clone(), chat),
+            ),
         )
         .await;
+    if let (Some(thread), Ok(done)) = (&thread, &outcome) {
+        thread.record(&message, &done.response);
+    }
     let team_actions = team_cell
         .map(|cell| std::mem::take(&mut *cell.lock()))
         .unwrap_or_default();
@@ -5073,8 +5107,8 @@ async fn handle_webhook_stream(
         tenant_ctx,
         provider_key,
         model_label,
-        room_turn: _,
-        unattended: _,
+        room_turn,
+        unattended,
         stream: _,
         _admission_permit,
     } = prelude;
@@ -5094,6 +5128,15 @@ async fn handle_webhook_stream(
         // see `WebhookPrelude::_admission_permit`'s doc.
         let _permit = _admission_permit;
 
+        let thread = webhook_history(
+            &state_bg,
+            tenant_ctx.as_deref(),
+            session_id.as_deref(),
+            &message,
+            room_turn,
+            unattended,
+        );
+        let prior_turns = thread.as_ref().map(session_history::Thread::load);
         let turn_fut = zeroclaw_runtime::agent::tenant::PROVIDER_KEY_OVERRIDE.scope(
             provider_key,
             run_gateway_chat_with_tools_streamed(
@@ -5104,6 +5147,11 @@ async fn handle_webhook_stream(
                 tenant_ctx,
                 event_tx,
             ),
+        );
+
+        let turn_fut = zeroclaw_runtime::agent::tenant::PRIOR_TURNS.scope(
+            parking_lot::Mutex::new(prior_turns.unwrap_or_default()),
+            turn_fut,
         );
 
         // Drains `event_rx` concurrently with the turn future, mirroring
@@ -5128,6 +5176,9 @@ async fn handle_webhook_stream(
         };
 
         let (turn_result, ()) = tokio::join!(turn_fut, forward_fut);
+        if let (Some(thread), Ok(done)) = (&thread, &turn_result) {
+            thread.record(&message, &done.response);
+        }
 
         let done = match turn_result {
             Ok(GatewayChatOutcome {
