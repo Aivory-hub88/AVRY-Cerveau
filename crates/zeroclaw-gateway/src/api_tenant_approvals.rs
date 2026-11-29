@@ -331,10 +331,38 @@ pub(crate) async fn resolve_and_continue_tenant_approval(
         }
     };
 
+    if let Some(text) = &reply_text {
+        record_resumed_reply(&data_dir, row, verb, text);
+    }
+
     Ok(TenantResolveOutcome {
         outcome: verb,
         reply_text,
     })
+}
+
+/// The decision and its reply are part of the conversation the approval was
+/// raised in, so the next turn there can refer back to them.
+fn record_resumed_reply(
+    data_dir: &std::path::Path,
+    row: &PendingApproval,
+    verb: &str,
+    reply: &str,
+) {
+    let (Some(tenant_id), Some(session_id)) = (&row.tenant_id, &row.session_id) else {
+        return;
+    };
+    if !crate::session_history::is_conversation_turn(
+        session_id,
+        row.origin_message.as_deref().unwrap_or_default(),
+        row.space_id.is_some(),
+        false,
+    ) {
+        return;
+    }
+    if let Some(thread) = crate::session_history::open(data_dir, tenant_id, session_id) {
+        thread.record(&format!("(Approval request {verb}.)"), reply);
+    }
 }
 
 /// Synthesize the continuation prompt — the F-1-for-goals pattern

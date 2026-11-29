@@ -4497,10 +4497,11 @@ async fn process_message_inner(
             format!("{context}[{now}] {effective_message}")
         };
 
-        let mut history = vec![
-            ChatMessage::system(&system_prompt),
-            ChatMessage::user(&enriched),
-        ];
+        // Cerveau: a tenant webhook turn continues a conversation; the gateway
+        // hands its earlier turns in through a task-local.
+        let mut history = vec![ChatMessage::system(&system_prompt)];
+        history.extend(crate::agent::tenant::take_prior_turns());
+        history.push(ChatMessage::user(&enriched));
         // One-shot transcript: no prior trim ran, so no crumb exists.
         let mut history_has_trim_breadcrumb = false;
         let mut excluded_tools = compute_excluded_mcp_tools(
@@ -21456,6 +21457,79 @@ Let me check the result."#;
             "run and process_message must both resolve runtime_profiles.*.max_tool_iterations \
              before provider setup; observed {seen:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn process_message_sends_prior_turns_before_the_new_message() {
+        use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
+        use zeroclaw_config::schema::{
+            AliasedAgentConfig, ModelProviderConfig, OllamaModelProviderConfig, RiskProfileConfig,
+        };
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "choices": [{"message": {"role": "assistant", "content": "ok"}}]
+            })))
+            .mount(&server)
+            .await;
+
+        let mut config = zeroclaw_config::schema::Config::default();
+        config.providers.models.ollama.insert(
+            "default".to_string(),
+            OllamaModelProviderConfig {
+                base: ModelProviderConfig {
+                    model: Some("m".to_string()),
+                    uri: Some(server.uri()),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        );
+        config.agents.insert(
+            "history-agent".to_string(),
+            AliasedAgentConfig {
+                model_provider: "ollama.default".into(),
+                risk_profile: "default".into(),
+                ..Default::default()
+            },
+        );
+        config
+            .risk_profiles
+            .insert("default".to_string(), RiskProfileConfig::default());
+
+        let prior = vec![
+            ChatMessage::user("write a hero"),
+            ChatMessage::assistant("Want three variants?"),
+        ];
+        crate::agent::tenant::PRIOR_TURNS
+            .scope(
+                parking_lot::Mutex::new(prior),
+                super::process_message(
+                    config,
+                    "history-agent",
+                    "yes please",
+                    Some("session"),
+                    TurnOrigin::SubTurn,
+                    None,
+                ),
+            )
+            .await
+            .expect("turn should succeed");
+
+        let requests = server.received_requests().await.unwrap_or_default();
+        let body: serde_json::Value =
+            serde_json::from_slice(&requests.last().expect("model was called").body).unwrap();
+        let sent: Vec<(&str, &str)> = body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| (m["role"].as_str().unwrap(), m["content"].as_str().unwrap()))
+            .collect();
+        assert_eq!(sent.len(), 4, "{sent:?}");
+        assert_eq!(sent[1], ("user", "write a hero"));
+        assert_eq!(sent[2], ("assistant", "Want three variants?"));
+        assert!(sent[3].1.ends_with("yes please"), "{sent:?}");
     }
 
     #[tokio::test]
