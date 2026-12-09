@@ -405,6 +405,29 @@ fn instruction_body(msg: &str) -> &str {
         .unwrap_or(msg)
 }
 
+/// Size of a recall query and whether it is a room payload, for observability only (ADR-016).
+/// Counts, never content: the shadow-eval event needs to tell a plain question from a
+/// `<room_context>` wrapper around a short one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecallQueryShape {
+    /// Characters in the whole query, as it is embedded.
+    pub total_chars: usize,
+    /// Characters in the user's own text once a Team Space / Console group wrapper is removed.
+    pub body_chars: usize,
+    /// True when a room wrapper surrounds the user's text.
+    pub wrapped: bool,
+}
+
+#[must_use]
+pub fn recall_query_shape(msg: &str) -> RecallQueryShape {
+    let body = instruction_body(msg);
+    RecallQueryShape {
+        total_chars: msg.chars().count(),
+        body_chars: body.trim().chars().count(),
+        wrapped: body.len() != msg.len(),
+    }
+}
+
 /// True when `msg` is acknowledgement/filler only, so a memory recall (an
 /// embedding round trip on hybrid/vector backends) cannot surface anything
 /// useful. Conservative on purpose: every token must be in
@@ -2144,6 +2167,19 @@ mod tests {
         assert!(is_user_autosave_key("USER_MSG_abcd"));
         assert!(!is_user_autosave_key("user_message"));
         assert!(!is_user_autosave_key("assistant_resp_1234"));
+    }
+
+    #[test]
+    fn recall_query_shape_separates_wrapper_from_user_text() {
+        let plain = recall_query_shape("status invoice Ahmad?");
+        assert_eq!(plain.total_chars, plain.body_chars);
+        assert!(!plain.wrapped);
+
+        let wrapped_msg = "<room_context>long boilerplate</room_context>\n<user_message>status invoice</user_message>";
+        let wrapped = recall_query_shape(wrapped_msg);
+        assert!(wrapped.wrapped);
+        assert_eq!(wrapped.body_chars, "status invoice".len());
+        assert!(wrapped.total_chars > wrapped.body_chars);
     }
 
     #[test]

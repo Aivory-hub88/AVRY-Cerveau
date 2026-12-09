@@ -415,6 +415,7 @@ fn log_shadow_eval(
     injected: usize,
     agent_alias: Option<&str>,
     turn_id: &str,
+    query: zeroclaw_memory::RecallQueryShape,
 ) {
     let c = shadow_counts(pool, cfg, exclude_conversation);
     ::zeroclaw_log::record!(
@@ -428,6 +429,11 @@ fn log_shadow_eval(
                 "max_entries": cfg.max_entries,
                 "agent_alias": agent_alias,
                 "turn_id": turn_id,
+                // Size of what was embedded, never its text: tells a room payload (mostly
+                // boilerplate) from a plain question when low scores need explaining.
+                "query_chars": query.total_chars,
+                "query_body_chars": query.body_chars,
+                "query_wrapped": query.wrapped,
                 "pool": c.pool,
                 "ineligible": c.ineligible,
                 "injected": injected,
@@ -704,6 +710,7 @@ pub async fn render_memory_context_report(
         included,
         turn.agent_alias,
         &turn.turn_id.to_string(),
+        zeroclaw_memory::recall_query_shape(user_msg),
     );
 
     if !items.is_empty() {
