@@ -124,6 +124,7 @@ pub mod web_fetch;
 pub mod web_search_provider_routing;
 #[cfg(feature = "tools-external")]
 pub mod web_search_tool;
+pub mod whatsapp_contacts;
 pub mod wrappers;
 
 #[cfg(all(
