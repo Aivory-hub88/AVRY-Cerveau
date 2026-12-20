@@ -26,6 +26,18 @@ const SOURCE_TREES: [&str; 2] = [
 /// First-party tools with a literal name that stay out of the inventory, and why.
 const OUTSIDE_INVENTORY: &[(&str, &str)] = &[
     (
+        "whatsapp_list_contacts",
+        "Aivory Cerveau tenant tool, built only on a tenant turn for opted-in agent types",
+    ),
+    (
+        "whatsapp_send_to_contact",
+        "Aivory Cerveau tenant tool, built only on a tenant turn for opted-in agent types",
+    ),
+    (
+        "whatsapp_propose_contact",
+        "Aivory Cerveau tenant tool, built only on a tenant turn for opted-in agent types",
+    ),
+    (
         "sessions_reset",
         "implemented, but the agent registry does not register it",
     ),

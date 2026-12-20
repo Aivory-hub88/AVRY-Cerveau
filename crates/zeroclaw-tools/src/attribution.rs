@@ -100,8 +100,14 @@ use crate::weather_tool::WeatherTool;
 use crate::web_fetch::WebFetchTool;
 #[cfg(feature = "tools-external")]
 use crate::web_search_tool::WebSearchTool;
+use crate::whatsapp_contacts::{
+    WhatsappListContactsTool, WhatsappProposeContactTool, WhatsappSendToContactTool,
+};
 
 tool_attribution!(AskUserTool, ToolKind::Wait);
+tool_attribution!(WhatsappListContactsTool, ToolKind::Plugin);
+tool_attribution!(WhatsappSendToContactTool, ToolKind::Plugin);
+tool_attribution!(WhatsappProposeContactTool, ToolKind::Plugin);
 tool_attribution!(BackupTool, ToolKind::Plugin);
 #[cfg(feature = "tools-external")]
 tool_attribution!(BrowserTool, ToolKind::Plugin);

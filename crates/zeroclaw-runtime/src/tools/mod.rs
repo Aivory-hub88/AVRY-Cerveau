@@ -2661,6 +2661,38 @@ fn all_tools_with_runtime_on_thread(
         )));
     }
 
+    // Aivory Cerveau: WhatsApp contact tools (docs/whatsapp-outbound-contacts-design.md,
+    // phase 3). OFF by default. Built only on a tenant turn, only for an agent
+    // type listed in `AVRY_WHATSAPP_CONTACT_TOOLS_AGENT_TYPES`, and only with the
+    // backend seam (`AVRY_BACKEND_INTERNAL_URL` + `AVRY_BACKEND_AGENT_TURN_TOKEN`,
+    // a different secret from the internal token). Tenant and agent type come from
+    // the turn here, never from model arguments. The add-on and the owner's
+    // per-agent switch are enforced by avry-backend on every call.
+    if let Some(tenant) = crate::agent::tenant::current_tenant()
+        && zeroclaw_tools::whatsapp_contacts::agent_type_enabled(
+            std::env::var("AVRY_WHATSAPP_CONTACT_TOOLS_AGENT_TYPES")
+                .ok()
+                .as_deref(),
+            &tenant.agent_type,
+        )
+        && let Some(ctx) = zeroclaw_tools::whatsapp_contacts::WhatsappContactsContext::new(
+            &std::env::var("AVRY_BACKEND_INTERNAL_URL").unwrap_or_default(),
+            &std::env::var("AVRY_BACKEND_AGENT_TURN_TOKEN").unwrap_or_default(),
+            &tenant.platform_user_id,
+            &tenant.agent_type,
+        )
+    {
+        tool_arcs.push(Arc::new(
+            zeroclaw_tools::whatsapp_contacts::WhatsappListContactsTool::new(ctx.clone()),
+        ));
+        tool_arcs.push(Arc::new(
+            zeroclaw_tools::whatsapp_contacts::WhatsappSendToContactTool::new(ctx),
+        ));
+        tool_arcs.push(Arc::new(
+            zeroclaw_tools::whatsapp_contacts::WhatsappProposeContactTool,
+        ));
+    }
+
     register_tool!(
         "schedule",
         Arc::new(ScheduleTool::new_with_runtime(
