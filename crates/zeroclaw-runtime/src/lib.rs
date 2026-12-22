@@ -106,6 +106,86 @@ pub mod approval {
                 .ok()
         }
     }
+
+    #[cfg(test)]
+    mod cerveau_tests {
+        use super::*;
+        use crate::agent::tenant::{TENANT_CONTEXT, TenantContext, TenantCustomMcpServer};
+        use zeroclaw_config::schema::RiskProfileConfig;
+        use crate::security::AutonomyLevel;
+
+        fn supervised_config() -> RiskProfileConfig {
+            RiskProfileConfig {
+                level: AutonomyLevel::Supervised,
+                auto_approve: Vec::new(),
+                always_ask: Vec::new(),
+                ..Default::default()
+            }
+        }
+
+        fn tenant_ctx_with_custom_server_tier(tier: &str) -> Arc<TenantContext> {
+            Arc::new(TenantContext {
+                tenant_id: "u1:cs".to_string(),
+                platform_user_id: "u1".to_string(),
+                agent_type: "customer_service".to_string(),
+                persona: None,
+                connected_toolkits: Vec::new(),
+                disabled_toolkits: Vec::new(),
+                active_agents: None,
+                space_id: None,
+                tenant_custom_mcp_servers: vec![TenantCustomMcpServer {
+                    name: "orders".to_string(),
+                    url: "https://tenant.example/mcp".to_string(),
+                    transport: "streamable-http".to_string(),
+                    auth_header_name: None,
+                    auth_header_value: None,
+                    risk_tier: tier.to_string(),
+                    disabled_tools: Vec::new(),
+                    unavailable_reason: None,
+                }],
+                provider_key: None,
+            })
+        }
+
+        #[tokio::test]
+        async fn tenant_custom_mcp_tool_honors_backend_risk_tier() {
+            install_tenant_approval_hooks();
+            let mgr = ApprovalManager::for_non_interactive(&supervised_config());
+            for (tier, expected) in [
+                ("safe", ToolRiskTier::Safe),
+                ("reversible", ToolRiskTier::Reversible),
+                ("irreversible", ToolRiskTier::Irreversible),
+                ("bogus-value", ToolRiskTier::Irreversible),
+            ] {
+                let ctx = tenant_ctx_with_custom_server_tier(tier);
+                TENANT_CONTEXT
+                    .scope(Some(ctx), async {
+                        assert_eq!(
+                            mgr.risk_tier("tenant_orders__refund"),
+                            expected,
+                            "backend tier {tier:?} must map to {expected:?}"
+                        );
+                        assert_eq!(mgr.risk_tier("some_other_tool"), ToolRiskTier::Reversible);
+                    })
+                    .await;
+            }
+        }
+
+        #[tokio::test]
+        async fn safe_custom_mcp_tool_needs_no_approval_end_to_end() {
+            let mgr = ApprovalManager::for_non_interactive(&supervised_config())
+                .with_risk_taxonomy(ToolRiskTiersConfig::default(), None, None);
+            let ctx = tenant_ctx_with_custom_server_tier("safe");
+            TENANT_CONTEXT
+                .scope(Some(ctx), async {
+                    assert_eq!(
+                        mgr.approval_requirement("tenant_orders__refund"),
+                        ApprovalRequirement::NotRequired
+                    );
+                })
+                .await;
+        }
+    }
 }
 
 pub mod calendar;
