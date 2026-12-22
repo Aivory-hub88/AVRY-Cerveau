@@ -18,9 +18,9 @@
 //! are counted: denied, prompted, and already-pending calls flow through
 //! their existing paths untouched.
 
-use crate::approval::ApprovalManagerCerveauExt;
 use super::approval_gate::ApprovalGateOutcome;
 use super::context::TurnCtx;
+use crate::approval::ApprovalManagerCerveauExt;
 use crate::approval::ApprovalRequirement;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{LazyLock, Mutex};

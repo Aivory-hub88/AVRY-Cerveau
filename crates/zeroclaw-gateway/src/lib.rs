@@ -23,7 +23,6 @@ pub mod api_tenant_approvals;
 pub mod api_tenant_memory;
 pub mod api_tenant_skills;
 pub mod api_upload;
-mod inbound_guard;
 #[cfg(feature = "webauthn")]
 pub mod api_webauthn;
 #[cfg(any(
@@ -38,6 +37,7 @@ mod chat_core;
 pub mod core_rpc;
 pub mod dashboard_core;
 pub mod dashboard_session;
+mod inbound_guard;
 pub mod node_tool;
 pub mod nodes;
 mod oidc_refresh_handoff;

@@ -111,8 +111,8 @@ pub mod approval {
     mod cerveau_tests {
         use super::*;
         use crate::agent::tenant::{TENANT_CONTEXT, TenantContext, TenantCustomMcpServer};
-        use zeroclaw_config::schema::RiskProfileConfig;
         use crate::security::AutonomyLevel;
+        use zeroclaw_config::schema::RiskProfileConfig;
 
         fn supervised_config() -> RiskProfileConfig {
             RiskProfileConfig {

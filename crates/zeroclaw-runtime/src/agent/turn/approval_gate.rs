@@ -1,11 +1,11 @@
 //! The per-tool-call approval gate: CLI prompt, channel inline approval, or
 //! auto-deny, plus decision recording.
 
-use crate::approval::ApprovalManagerCerveauExt;
 use super::context::TurnCtx;
 use super::events::StreamDelta;
 use super::redact::scrub_credentials;
 use crate::agent::tool_execution::ToolExecutionOutcome;
+use crate::approval::ApprovalManagerCerveauExt;
 use crate::approval::{ApprovalRequest, ApprovalRequirement, ApprovalResponse};
 use std::time::Duration;
 

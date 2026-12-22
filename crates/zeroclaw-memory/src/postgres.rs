@@ -1,6 +1,5 @@
 //! PostgreSQL-backed memory implementation.
 
-use zeroclaw_api::embedding::EmbeddingProvider;
 use super::traits::{Memory, MemoryCategory, MemoryEntry, normalize_recent_recall_query};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -11,6 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::oneshot;
 use uuid::Uuid;
+use zeroclaw_api::embedding::EmbeddingProvider;
 use zeroclaw_api::session_keys::sanitize_session_key;
 
 /// Maximum allowed connect timeout (seconds) to avoid unreasonable waits.

@@ -75,15 +75,15 @@ pub use response_cache::ResponseCache;
 pub use retrieval::{RetrievalConfig, RetrievalPipeline};
 pub use scanned::ScannedMemory;
 pub use sqlite::SqliteMemory;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::{OnceLock, RwLock};
 pub use traits::Memory;
 pub use traits::{
     ExportFilter, MemoryCategory, MemoryEntry, ProceduralMessage, is_recent_recall_query,
     normalize_recent_recall_query,
 };
-use std::collections::HashMap;
-use std::sync::{OnceLock, RwLock};
 pub use zeroclaw_api::embedding::EmbeddingIdentity;
 use zeroclaw_config::providers::ModelProviders;
 use zeroclaw_config::schema::{
@@ -160,14 +160,16 @@ fn build_postgres_memory_concrete(
     // not-ready, but passing `None` here too avoids ever calling `embed_one`
     // on a provider that can only return an empty vector.
     let embedder = resolved_embedding
-        .map(|resolved| -> Arc<dyn zeroclaw_api::embedding::EmbeddingProvider> {
-            Arc::from(embeddings::create_embedding_provider(
-                &resolved.model_provider,
-                resolved.api_key.as_deref(),
-                &resolved.model,
-                resolved.dimensions,
-            ))
-        })
+        .map(
+            |resolved| -> Arc<dyn zeroclaw_api::embedding::EmbeddingProvider> {
+                Arc::from(embeddings::create_embedding_provider(
+                    &resolved.model_provider,
+                    resolved.api_key.as_deref(),
+                    &resolved.model,
+                    resolved.dimensions,
+                ))
+            },
+        )
         .filter(|embedder| embedder.dimensions() > 0);
     let memory = PostgresMemory::new(
         "postgres",

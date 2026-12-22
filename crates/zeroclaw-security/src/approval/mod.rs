@@ -788,11 +788,12 @@ mod tests {
 
     #[test]
     fn safe_tier_never_requires_approval_even_without_auto_approve() {
-        let mgr = ApprovalManager::for_non_interactive(&supervised_config()).with_risk_taxonomy_raw(
-            zeroclaw_config::schema::ToolRiskTiersConfig::default(),
-            None,
-            None,
-        );
+        let mgr = ApprovalManager::for_non_interactive(&supervised_config())
+            .with_risk_taxonomy_raw(
+                zeroclaw_config::schema::ToolRiskTiersConfig::default(),
+                None,
+                None,
+            );
         // tool_search is Safe by the built-in default and is NOT in this
         // profile's auto_approve list — must still resolve NotRequired.
         assert_eq!(

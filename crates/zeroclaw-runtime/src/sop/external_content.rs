@@ -64,7 +64,8 @@ impl SopContentSafetyExt for ContentSafety {
             ScanOutcome::Sanitized {
                 patterns, score, ..
             } => {
-                let guard = crate::security::PromptGuard::with_config(scan.action, scan.sensitivity);
+                let guard =
+                    crate::security::PromptGuard::with_config(scan.action, scan.sensitivity);
                 let mut event = normalized;
                 event.topic = event.topic.map(|value| guard.sanitize(&value));
                 event.payload = event.payload.map(|value| guard.sanitize(&value));

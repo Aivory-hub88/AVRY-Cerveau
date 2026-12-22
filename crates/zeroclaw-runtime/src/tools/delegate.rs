@@ -5127,39 +5127,41 @@ impl DelegateTool {
                         .scope(crate::agent::tool_execution::scope_parent_turn_events(
                             parent_turn_events,
                             Box::pin(ExecutionTreeBudget::scope_optional(
-                            inherited_budget,
-                            TOOL_LOOP_THREAD_ID.scope(
-                                thread_scope,
-                                crate::sop::active_scope::with_inherited_headless_step_scope(
-                                    step_scope,
-                                    scope_delegate_session_key(session_key, async move {
-                                        crate::agent::tool_receipts::TOOL_LOOP_RECEIPT_CONTEXT
-                                            .scope(receipt_scope, async move {
-                                                let worker: std::pin::Pin<
-                                                    Box<
-                                                        dyn std::future::Future<
-                                                                Output = anyhow::Result<ToolResult>,
-                                                            > + Send
-                                                            + '_,
-                                                    >,
-                                                > = Box::pin(
-                                                    inner.execute_sync_with_target_admission(
-                                                        &agent_name,
-                                                        &prompt,
-                                                        &args_clone,
-                                                        DelegateAdmission::Required,
-                                                        target_execution_admission,
-                                                    ),
-                                                );
-                                                envelope::capture(worker).await
-                                            })
-                                            .await
-                                    }),
+                                inherited_budget,
+                                TOOL_LOOP_THREAD_ID.scope(
+                                    thread_scope,
+                                    crate::sop::active_scope::with_inherited_headless_step_scope(
+                                        step_scope,
+                                        scope_delegate_session_key(session_key, async move {
+                                            crate::agent::tool_receipts::TOOL_LOOP_RECEIPT_CONTEXT
+                                                .scope(receipt_scope, async move {
+                                                    let worker: std::pin::Pin<
+                                                        Box<
+                                                            dyn std::future::Future<
+                                                                    Output = anyhow::Result<
+                                                                        ToolResult,
+                                                                    >,
+                                                                > + Send
+                                                                + '_,
+                                                        >,
+                                                    > = Box::pin(
+                                                        inner.execute_sync_with_target_admission(
+                                                            &agent_name,
+                                                            &prompt,
+                                                            &args_clone,
+                                                            DelegateAdmission::Required,
+                                                            target_execution_admission,
+                                                        ),
+                                                    );
+                                                    envelope::capture(worker).await
+                                                })
+                                                .await
+                                        }),
+                                    ),
                                 ),
-                            ),
-                        )),
-                    ))
-                    .await;
+                            )),
+                        ))
+                        .await;
                     (agent_name_for_return, result)
                 }
                 .instrument(::zeroclaw_log::attribution_span!(

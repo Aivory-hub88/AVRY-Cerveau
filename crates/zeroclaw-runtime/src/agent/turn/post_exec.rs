@@ -1,12 +1,12 @@
 //! Post-execution recording: result log line, the `after_tool_call` hook, the
 //! completion Status, and filling the executed calls' `ordered_results` slots.
 
-use crate::approval::ApprovalManagerCerveauExt;
 use super::call_prep::StreamToolCall;
 use super::context::TurnCtx;
 use super::events::{ProgressEvent, StreamDelta, send_progress};
 use super::redact::scrub_credentials;
 use crate::agent::tool_execution::ToolExecutionOutcome;
+use crate::approval::ApprovalManagerCerveauExt;
 use zeroclaw_tool_call_parser::ParsedToolCall;
 
 /// Record each executed tool call's outcome (upstream loop body,

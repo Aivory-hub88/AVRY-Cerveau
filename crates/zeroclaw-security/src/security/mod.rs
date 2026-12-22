@@ -40,15 +40,15 @@ pub mod webauthn;
 
 pub use audit::{AuditEvent, AuditEventType, AuditLogger};
 pub use detect::create_sandbox;
-pub use detect::wrap_mcp_stdio_command;
 pub use detect::linux_memcg_available;
+pub use detect::wrap_mcp_stdio_command;
 pub use detect::{SandboxExtraRoots, SandboxPosture, sandbox_posture};
 pub use domain_matcher::DomainMatcher;
 pub use estop::{EstopLevel, EstopManager, EstopState, ResumeSelector};
 pub use external_content::{
     ContentSafety, FramingPolicy, McpContentSafetyRegistry, OutboundPolicy, ScanOutcome,
-    ScanPolicy, cap_untrusted, frame_untrusted, new_marker_id, sanitize_untrusted,
-    scan_untrusted, scrub_outbound,
+    ScanPolicy, cap_untrusted, frame_untrusted, new_marker_id, sanitize_untrusted, scan_untrusted,
+    scrub_outbound,
 };
 // Universal ingress policy front door.
 pub use ingress::{IngressPolicy, ingress_policy};

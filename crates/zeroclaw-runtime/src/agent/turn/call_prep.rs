@@ -2,7 +2,6 @@
 //! the approval gate, the duplicate-call gate, and start logging — producing
 //! the executable subset of this round's tool calls.
 
-use crate::approval::ApprovalManagerCerveauExt;
 use super::approval_gate::{ApprovalGateOutcome, gate_tool_approval};
 use super::context::TurnCtx;
 use super::delivery_defaults::maybe_inject_channel_delivery_defaults;
@@ -13,6 +12,7 @@ use super::events::{
 use super::outcome::ToolLoopCancelled;
 use super::redact::scrub_credentials;
 use crate::agent::tool_execution::ToolExecutionOutcome;
+use crate::approval::ApprovalManagerCerveauExt;
 use crate::util::truncate_with_ellipsis;
 use std::collections::HashSet;
 use std::sync::Arc;
