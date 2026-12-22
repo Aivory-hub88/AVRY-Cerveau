@@ -23,6 +23,7 @@ pub mod api_tenant_approvals;
 pub mod api_tenant_memory;
 pub mod api_tenant_skills;
 pub mod api_upload;
+mod inbound_guard;
 #[cfg(feature = "webauthn")]
 pub mod api_webauthn;
 #[cfg(any(
@@ -4956,8 +4957,16 @@ async fn webhook_prelude(
         return Err((status, body));
     }
 
-    let message = &webhook_body.message;
     let session_id = webhook_session_id(headers);
+    let provider_key = tenant::parse_provider_key(headers);
+    let screened_message = inbound_guard::screen_inbound_message(
+        &webhook_body.message,
+        tenant_ctx.as_ref().map(|t| t.tenant_id.as_str()),
+        session_id.as_deref(),
+        provider_key.is_some(),
+    )?
+    .message;
+    let message = &screened_message;
 
     // Cerveau: install-wide autosave is skipped for tenant turns — the
     // turn's own tenant-jailed memory handles conversation storage, and
@@ -5036,11 +5045,11 @@ async fn webhook_prelude(
     };
 
     Ok(WebhookPrelude {
-        message: message.clone(),
+        message: screened_message,
         session_id,
         agent_override: agent_override.map(str::to_string),
         tenant_ctx,
-        provider_key: tenant::parse_provider_key(headers),
+        provider_key,
         model_label,
         room_turn: headers
             .get("x-room-channel")
