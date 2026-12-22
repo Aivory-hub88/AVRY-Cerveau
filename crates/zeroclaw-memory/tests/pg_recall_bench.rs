@@ -35,7 +35,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use zeroclaw_memory::decay::{DEFAULT_HALF_LIFE_DAYS, apply_time_decay};
-use zeroclaw_memory::embeddings::EmbeddingProvider;
+use zeroclaw_api::embedding::EmbeddingProvider;
 use zeroclaw_memory::postgres::PostgresMemory;
 use zeroclaw_memory::rerank::{self, RerankConfig, RerankStrategy};
 use zeroclaw_memory::{Memory, MemoryCategory, MemoryEntry};

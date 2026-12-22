@@ -160,7 +160,7 @@ fn build_postgres_memory_concrete(
     // not-ready, but passing `None` here too avoids ever calling `embed_one`
     // on a provider that can only return an empty vector.
     let embedder = resolved_embedding
-        .map(|resolved| -> Arc<dyn embeddings::EmbeddingProvider> {
+        .map(|resolved| -> Arc<dyn zeroclaw_api::embedding::EmbeddingProvider> {
             Arc::from(embeddings::create_embedding_provider(
                 &resolved.model_provider,
                 resolved.api_key.as_deref(),

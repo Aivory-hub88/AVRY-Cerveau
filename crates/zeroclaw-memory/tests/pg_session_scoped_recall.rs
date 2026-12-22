@@ -20,7 +20,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use zeroclaw_memory::embeddings::EmbeddingProvider;
+use zeroclaw_api::embedding::EmbeddingProvider;
 use zeroclaw_memory::postgres::PostgresMemory;
 use zeroclaw_memory::{Memory, MemoryCategory};
 

@@ -1,6 +1,6 @@
 //! PostgreSQL-backed memory implementation.
 
-use super::embeddings::EmbeddingProvider;
+use zeroclaw_api::embedding::EmbeddingProvider;
 use super::traits::{Memory, MemoryCategory, MemoryEntry, normalize_recent_recall_query};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -1815,6 +1815,9 @@ mod tests {
             Some(5),
             Some(false),
             None,
+            None,
+            0.7,
+            0.3,
         )
         .unwrap();
         let default_id = runtime
