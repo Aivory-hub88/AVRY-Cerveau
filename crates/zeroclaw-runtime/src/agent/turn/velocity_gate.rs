@@ -18,6 +18,7 @@
 //! are counted: denied, prompted, and already-pending calls flow through
 //! their existing paths untouched.
 
+use crate::approval::ApprovalManagerCerveauExt;
 use super::approval_gate::ApprovalGateOutcome;
 use super::context::TurnCtx;
 use crate::approval::ApprovalRequirement;
@@ -340,7 +341,7 @@ mod tests {
         LAST_PENDING_APPROVAL, TENANT_CONTEXT, TURN_ORIGIN_CONTEXT, TenantContext,
         TurnOriginContext, take_pending_approval,
     };
-    use crate::approval::ApprovalManager;
+    use crate::approval::{ApprovalManager, ApprovalManagerCerveauExt};
     use crate::control_plane::pending_approvals::PendingApprovalsStore;
     use crate::observability::NoopObserver;
     use crate::security::AutonomyLevel;
