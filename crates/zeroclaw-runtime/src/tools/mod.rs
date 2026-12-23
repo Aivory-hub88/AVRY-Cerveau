@@ -1922,6 +1922,11 @@ pub(crate) fn all_tools_with_runtime_context(
     let late_trace = late_tool_search_observer::capture();
     // ADR-021: task-locals do not cross onto the builder thread, so read the
     // room-turn and tenant scopes here, on the turn's task.
+    // The tenant and turn origin are re-scoped on the builder thread below:
+    // graph memory, task ledger and WhatsApp contact tools read them while the
+    // registry is built, and are silently left out without them.
+    let tenant = crate::agent::tenant::current_tenant();
+    let turn_origin = crate::agent::tenant::current_turn_origin();
     let team_tools = crate::agent::tenant::team_actions_available()
         && crate::agent::tenant::current_tenant().is_some();
     // ADR-021 §4.3: same for the unattended-run cell (cron, fired reminder).
@@ -1937,33 +1942,37 @@ pub(crate) fn all_tools_with_runtime_context(
         // means the compile never lands on a turn stack; it costs one
         // cold-process delay of a few hundred milliseconds, once.
         warm_lazy_regexes();
-        all_tools_with_runtime_on_thread(
-            config,
-            security,
-            risk_profile,
-            agent_alias,
-            runtime,
-            memory,
-            composio_key,
-            composio_entity_id,
-            browser_config,
-            http_config,
-            web_fetch_config,
-            workspace_dir,
-            agents,
-            fallback_api_key,
-            root_config,
-            canvas_store,
-            is_subagent_caller,
-            tui_env,
-            sop_engine,
-            sop_audit,
-            live_config,
-            execution_capability,
-            acp_sessions,
-            team_tools,
-            run_outcome_tools,
-        )
+        crate::agent::tenant::TENANT_CONTEXT.sync_scope(tenant, || {
+            crate::agent::tenant::TURN_ORIGIN_CONTEXT.sync_scope(turn_origin, || {
+                all_tools_with_runtime_on_thread(
+                    config,
+                    security,
+                    risk_profile,
+                    agent_alias,
+                    runtime,
+                    memory,
+                    composio_key,
+                    composio_entity_id,
+                    browser_config,
+                    http_config,
+                    web_fetch_config,
+                    workspace_dir,
+                    agents,
+                    fallback_api_key,
+                    root_config,
+                    canvas_store,
+                    is_subagent_caller,
+                    tui_env,
+                    sop_engine,
+                    sop_audit,
+                    live_config,
+                    execution_capability,
+                    acp_sessions,
+                    team_tools,
+                    run_outcome_tools,
+                )
+            })
+        })
     };
     std::thread::scope(|scope| -> anyhow::Result<AllToolsResult> {
         let handle = std::thread::Builder::new()
@@ -4707,6 +4716,70 @@ mod tests {
         }
         assert!(team_tool_names_built_in(false, true).is_empty());
         assert!(team_tool_names_built_in(true, false).is_empty());
+    }
+
+    /// Cerveau regression: the registry is built on a dedicated thread, where the
+    /// turn's task-locals are not set, so every tool gated on `current_tenant()`
+    /// (graph memory, task ledger, WhatsApp contacts) silently went missing.
+    /// Graph memory stands in for all of them: it needs only a config flag.
+    #[test]
+    fn tenant_gated_tools_reach_a_tenant_turn() {
+        let build = |tenant: bool| {
+            let tmp = TempDir::new().unwrap();
+            let mem_cfg = MemoryConfig {
+                backend: "markdown".into(),
+                ..MemoryConfig::default()
+            };
+            let mem: Arc<dyn Memory> =
+                Arc::from(zeroclaw_memory::create_memory(&mem_cfg, tmp.path(), None).unwrap());
+            let mut cfg = test_config(&tmp);
+            cfg.cognee.enabled = true;
+            let tenant_ctx = tenant.then(|| {
+                Arc::new(crate::agent::tenant::TenantContext {
+                    tenant_id: "user1.leads_qualifier".into(),
+                    platform_user_id: "user1".into(),
+                    agent_type: "leads_qualifier".into(),
+                    persona: None,
+                    connected_toolkits: Vec::new(),
+                    disabled_toolkits: Vec::new(),
+                    tenant_custom_mcp_servers: Vec::new(),
+                    active_agents: None,
+                    space_id: None,
+                    provider_key: None,
+                })
+            });
+            crate::agent::tenant::TENANT_CONTEXT.sync_scope(tenant_ctx, || {
+                all_tools(
+                    Arc::new(Config::default()),
+                    &Arc::new(SecurityPolicy::default()),
+                    &zeroclaw_config::schema::RiskProfileConfig::default(),
+                    "test-agent",
+                    mem.clone(),
+                    None,
+                    None,
+                    &BrowserConfig::default(),
+                    &zeroclaw_config::schema::HttpRequestConfig::default(),
+                    &zeroclaw_config::schema::WebFetchConfig::default(),
+                    tmp.path(),
+                    &HashMap::new(),
+                    None,
+                    &cfg,
+                    None,
+                    false,
+                    None,
+                )
+                .expect("tool registry builds")
+                .tools
+                .iter()
+                .map(|t| t.name().to_string())
+                .filter(|n| n.starts_with("graph_"))
+                .collect::<Vec<_>>()
+            })
+        };
+        let mut names = build(true);
+        names.sort();
+        assert_eq!(names, vec!["graph_recall", "graph_remember"]);
+        assert!(build(false).is_empty());
     }
 
     /// Cerveau after the v0.9.0 merge: the gateway's webhook turns run with no
