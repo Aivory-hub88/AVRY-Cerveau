@@ -5182,7 +5182,7 @@ async fn handle_webhook(
             ),
         ),
     );
-    let chat = zeroclaw_tools::embedded_resource::TURN_FILES.scope(turn_files.clone(), chat);
+    let chat = collecting_turn_files(turn_files.clone(), chat);
     let outcome = zeroclaw_runtime::agent::tenant::PRIOR_TURNS
         .scope(
             parking_lot::Mutex::new(prior_turns.unwrap_or_default()),
@@ -5359,7 +5359,7 @@ async fn handle_webhook_stream(
 
         let turn_fut = zeroclaw_runtime::agent::tenant::PRIOR_TURNS.scope(
             parking_lot::Mutex::new(prior_turns.unwrap_or_default()),
-            zeroclaw_tools::embedded_resource::TURN_FILES.scope(turn_files.clone(), turn_fut),
+            collecting_turn_files(turn_files.clone(), turn_fut),
         );
 
         // Drains `event_rx` concurrently with the turn future, mirroring
@@ -5428,6 +5428,18 @@ async fn handle_webhook_stream(
     axum::response::sse::Sse::new(sse_stream)
         .keep_alive(axum::response::sse::KeepAlive::default())
         .into_response()
+}
+
+/// Run `turn` with `cell` collecting the files its tools produce.
+///
+/// Type-erased on purpose: the turn future is nested so deeply that one more
+/// named layer overflows the compiler's `Send` check.
+fn collecting_turn_files<'a, T: 'a>(
+    cell: Option<zeroclaw_tools::embedded_resource::TurnFiles>,
+    turn: impl std::future::Future<Output = T> + Send + 'a,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>> {
+    let turn: std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>> = Box::pin(turn);
+    Box::pin(zeroclaw_tools::embedded_resource::TURN_FILES.scope(cell, turn))
 }
 
 /// The files collected for a finished turn (empty when nothing was collected).
