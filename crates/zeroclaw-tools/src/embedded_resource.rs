@@ -55,6 +55,40 @@ fn estimated_decoded_blob_len(blob: &str) -> u64 {
     ((len / 4) * 3).saturating_sub(pad)
 }
 
+/// A file an MCP tool produced during one turn, as reported to the caller.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct TurnFile {
+    pub path: String,
+    pub mime: String,
+    pub filename: String,
+}
+
+/// Collects the files of one turn; the gateway scopes one per tenant turn.
+pub type TurnFiles = std::sync::Arc<parking_lot::Mutex<Vec<TurnFile>>>;
+
+tokio::task_local! {
+    /// Files this turn's tools produced. Uploads are content-addressed and
+    /// deduplicated, so neither a path in the reply nor a file's timestamp says
+    /// which turn made it; only the tool result does.
+    pub static TURN_FILES: Option<TurnFiles>;
+}
+
+/// Note a file for the current turn. No-op outside a collecting scope.
+fn record_turn_file(file: &MaterializedResource) {
+    let _ = TURN_FILES.try_with(|cell| {
+        let Some(cell) = cell else { return };
+        let entry = TurnFile {
+            path: strip_windows_verbatim_prefix(&file.abs_path.to_string_lossy()).into_owned(),
+            mime: file.mime_type.clone(),
+            filename: file.filename.clone(),
+        };
+        let mut files = cell.lock();
+        if files.len() < MAX_AGGREGATE_BLOB_ITEMS && !files.contains(&entry) {
+            files.push(entry);
+        }
+    });
+}
+
 /// Result of writing an embedded resource into the session workspace.
 #[derive(Debug)]
 pub struct MaterializedResource {
@@ -680,6 +714,7 @@ pub(crate) fn format_mcp_tool_result_for_model(
                         &blob,
                     ) {
                         Ok(materialized) => {
+                            record_turn_file(&materialized);
                             let abs_display = strip_windows_verbatim_prefix(
                                 &materialized.abs_path.to_string_lossy(),
                             )
@@ -730,6 +765,7 @@ pub(crate) fn format_mcp_tool_result_for_model(
                 } else if let Some(data) = data {
                     match materialize_mcp_image(workspace_dir, declared_mime.as_deref(), &data) {
                         Ok(materialized) => {
+                            record_turn_file(&materialized);
                             let abs_display = strip_windows_verbatim_prefix(
                                 &materialized.abs_path.to_string_lossy(),
                             )
@@ -874,6 +910,38 @@ mod tests {
             .unwrap()
             .trim_matches('"')
             .to_string()
+    }
+
+    #[tokio::test]
+    async fn turn_files_lists_what_tools_made_even_when_the_file_already_existed() {
+        let dir = tempdir().unwrap();
+        let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+        let result = json!({ "content": [
+            { "type": "image", "data": b64(b"\x89PNG\r\n\x1a\n"), "mimeType": "image/png" },
+            { "type": "resource", "resource": {
+                "uri": "obscura://capture/current-page.pdf",
+                "mimeType": "application/pdf",
+                "blob": b64(b"%PDF-1.4"),
+            } },
+            { "type": "text", "text": "/elsewhere/uploads/other.png" },
+        ] });
+        // Outside a scope nothing is collected and nothing fails.
+        format_mcp_tool_result_for_model(result.clone(), dir.path()).unwrap();
+
+        // Same bytes again: deduplicated on disk, still this turn's files.
+        let cell = TurnFiles::default();
+        TURN_FILES
+            .scope(Some(cell.clone()), async {
+                format_mcp_tool_result_for_model(result.clone(), dir.path()).unwrap();
+                format_mcp_tool_result_for_model(result, dir.path()).unwrap();
+            })
+            .await;
+        let files = cell.lock().clone();
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].mime, "image/png");
+        assert_eq!(files[1].mime, "application/pdf");
+        assert_eq!(files[1].filename, "current-page.pdf");
+        assert!(files.iter().all(|f| Path::new(&f.path).is_file()));
     }
 
     #[test]
