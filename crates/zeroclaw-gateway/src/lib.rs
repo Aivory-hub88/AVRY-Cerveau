@@ -5157,6 +5157,9 @@ async fn handle_webhook(
     // ADR-021 §4.3: an unattended tenant turn can end quietly or as failed.
     let run_cell = (unattended && tenant_ctx.is_some())
         .then(|| std::sync::Arc::new(parking_lot::Mutex::new(None)));
+    let turn_files = tenant_ctx
+        .is_some()
+        .then(zeroclaw_tools::embedded_resource::TurnFiles::default);
     let thread = webhook_history(
         &state,
         tenant_ctx.as_deref(),
@@ -5179,6 +5182,7 @@ async fn handle_webhook(
             ),
         ),
     );
+    let chat = collecting_turn_files(turn_files.clone(), chat);
     let outcome = zeroclaw_runtime::agent::tenant::PRIOR_TURNS
         .scope(
             parking_lot::Mutex::new(prior_turns.unwrap_or_default()),
@@ -5228,6 +5232,9 @@ async fn handle_webhook(
                 "pending_approval": pending_approval,
                 // ADR-021: additive, `[]` outside a room turn.
                 "team_actions": team_actions,
+                // Additive: files this turn's tools produced, for the bridge
+                // to publish. `[]` when there are none.
+                "files": taken_turn_files(turn_files.as_ref()),
                 // ADR-021 §4.3: additive, `null` unless an unattended turn
                 // called `run_no_update` / `run_report_failure`.
                 "run_outcome": run_outcome.as_ref().map(|o| o.as_str()),
@@ -5281,7 +5288,7 @@ async fn handle_webhook(
 /// reply streams as it's generated instead of arriving as one blocking JSON
 /// body. Frame shapes on the wire:
 ///   `data: {"type":"chunk","content":"..."}`      (zero or more)
-///   `data: {"type":"done","model":"...","pending_approval":...}`
+///   `data: {"type":"done","model":"...","pending_approval":...,"files":[...]}`
 ///   `data: {"type":"error","message":"..."}`      (instead of "done", on failure)
 /// Added for Cerveau's tenant-aware Console streaming webhook (2026-09-10).
 async fn handle_webhook_stream(
@@ -5335,6 +5342,9 @@ async fn handle_webhook_stream(
             unattended,
         );
         let prior_turns = thread.as_ref().map(session_history::Thread::load);
+        let turn_files = tenant_ctx
+            .is_some()
+            .then(zeroclaw_tools::embedded_resource::TurnFiles::default);
         let turn_fut = zeroclaw_runtime::agent::tenant::PROVIDER_KEY_OVERRIDE.scope(
             provider_key,
             run_gateway_chat_with_tools_streamed(
@@ -5349,7 +5359,7 @@ async fn handle_webhook_stream(
 
         let turn_fut = zeroclaw_runtime::agent::tenant::PRIOR_TURNS.scope(
             parking_lot::Mutex::new(prior_turns.unwrap_or_default()),
-            turn_fut,
+            collecting_turn_files(turn_files.clone(), turn_fut),
         );
 
         // Drains `event_rx` concurrently with the turn future, mirroring
@@ -5385,6 +5395,7 @@ async fn handle_webhook_stream(
                 "type": "done",
                 "model": model_label,
                 "pending_approval": pending_approval,
+                "files": taken_turn_files(turn_files.as_ref()),
             }),
             Err(e) => {
                 let sanitized = zeroclaw_providers::sanitize_api_error(&e.to_string());
@@ -5417,6 +5428,26 @@ async fn handle_webhook_stream(
     axum::response::sse::Sse::new(sse_stream)
         .keep_alive(axum::response::sse::KeepAlive::default())
         .into_response()
+}
+
+/// Run `turn` with `cell` collecting the files its tools produce.
+///
+/// Type-erased on purpose: the turn future is nested so deeply that one more
+/// named layer overflows the compiler's `Send` check.
+fn collecting_turn_files<'a, T: 'a>(
+    cell: Option<zeroclaw_tools::embedded_resource::TurnFiles>,
+    turn: impl std::future::Future<Output = T> + Send + 'a,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>> {
+    let turn: std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>> = Box::pin(turn);
+    Box::pin(zeroclaw_tools::embedded_resource::TURN_FILES.scope(cell, turn))
+}
+
+/// The files collected for a finished turn (empty when nothing was collected).
+fn taken_turn_files(
+    cell: Option<&zeroclaw_tools::embedded_resource::TurnFiles>,
+) -> Vec<zeroclaw_tools::embedded_resource::TurnFile> {
+    cell.map(|cell| std::mem::take(&mut *cell.lock()))
+        .unwrap_or_default()
 }
 
 /// Wire frame for one `TurnEvent` on `/webhook/stream`, or `None` when the event
