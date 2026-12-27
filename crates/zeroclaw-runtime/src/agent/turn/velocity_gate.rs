@@ -96,6 +96,13 @@ pub(crate) fn check_velocity_park(
     } else {
         tenant_id
     };
+    // A turn that works on one document (`X-Document-Pass`) is a question a person
+    // just asked, and a second question reads the document again. So its calls
+    // count per turn: a loop inside the turn still parks, a conversation does not.
+    let tenant_id = match &tenant {
+        Some(t) if t.document_pass.is_some() => format!("{tenant_id}/{}", ctx.turn_id),
+        _ => tenant_id,
+    };
     let key = (tenant_id, agent_type, tool_name.to_string());
 
     let window = Duration::from_secs(ctx.pacing.write_velocity_window_secs.max(1));
@@ -167,6 +174,17 @@ fn park_as_pending(
     use std::time::Duration as StdDuration;
 
     let tenant = crate::agent::tenant::current_tenant();
+    // The pass ends with the turn, so nobody could run this call later. The row
+    // would only keep the question, which can hold text of the document.
+    if tenant.as_ref().is_some_and(|t| t.document_pass.is_some()) {
+        return deny_unrecorded(
+            ctx,
+            tool_name,
+            count,
+            "a document is only open during its own turn",
+            false,
+        );
+    }
     let principal = tenant
         .as_ref()
         .map(|t| t.platform_user_id.clone())
@@ -583,5 +601,40 @@ mod tests {
                 }
             })
             .await;
+    }
+
+    #[tokio::test]
+    async fn a_document_turn_has_its_own_budget() {
+        let store = Arc::new(PendingApprovalsStore::new_in_memory().unwrap());
+        let mgr = velocity_mgr(&store);
+        let pacing = test_pacing(2);
+        let observer = NoopObserver;
+        let tools: Vec<String> = Vec::new();
+        let args = serde_json::json!({"lead": "acme"});
+        let mut tenant = TenantContext::clone(&velocity_tenant("document"));
+        let parks = |tenant: TenantContext, turn: &'static str, calls: usize| {
+            let mut ctx = velocity_ctx(&observer, &mgr, &pacing, &tools);
+            ctx.turn_id = turn;
+            // `None` when nothing was stopped, else whether it was recorded.
+            TENANT_CONTEXT.sync_scope(Some(Arc::new(tenant)), || {
+                (0..calls).find_map(
+                    |_| match check_velocity_park(&ctx, "create_lead", &args, 0)? {
+                        ApprovalGateOutcome::Deny(outcome) => Some(outcome.output_data.is_some()),
+                        _ => panic!("only a denial can stop a call here"),
+                    },
+                )
+            })
+        };
+
+        tenant.document_pass = crate::agent::tenant::DocumentPass::new("avp_0123456789abcdef");
+        assert!(tenant.document_pass.is_some());
+        assert_eq!(parks(tenant.clone(), "question-1", 2), None);
+        assert_eq!(parks(tenant.clone(), "question-2", 2), None);
+        // A loop in one turn is stopped, and its question is not kept.
+        assert_eq!(parks(tenant.clone(), "question-3", 3), Some(false));
+        // Every other turn still shares a budget and is recorded.
+        tenant.document_pass = None;
+        assert_eq!(parks(tenant.clone(), "question-4", 2), None);
+        assert_eq!(parks(tenant, "question-5", 1), Some(true));
     }
 }
