@@ -1090,6 +1090,7 @@ const V3_AGENT_FIELDS: &[&str] = &[
     "delegates",
     "enabled",
     "identity",
+    "keep_content",
     "knowledge_bundles",
     "mcp_bundles",
     "memory",
@@ -7696,6 +7697,15 @@ mention_only = false
         shared.sort_unstable();
         let listed: Vec<&str> = TOLD_APART.iter().map(|(key, _)| *key).collect();
         assert_eq!(shared, listed);
+    }
+
+    /// Cerveau: content is kept unless an agent says otherwise.
+    #[test]
+    fn keep_content_is_on_unless_switched_off() {
+        let config: crate::schema::Config =
+            toml::from_str("[agents.a]\n[agents.b]\nkeep_content = false\n").unwrap();
+        assert!(config.agents["a"].keep_content);
+        assert_eq!(config.agents_without_content().collect::<Vec<_>>(), ["b"]);
     }
 
     /// `V3_AGENT_FIELDS` names exactly the keys a current agent accepts.

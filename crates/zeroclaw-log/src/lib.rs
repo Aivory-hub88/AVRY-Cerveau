@@ -3,6 +3,7 @@
 pub mod broadcast;
 pub mod chain;
 pub mod config;
+mod content;
 pub mod event;
 mod export_bridge;
 pub mod layer;
@@ -34,6 +35,7 @@ pub use broadcast::{
 };
 pub use chain::display_chain;
 pub use config::{LlmRequestPayloadPolicy, LogConfig, ResolvedPolicy, StoragePolicy, ToolIoPolicy};
+pub use content::{keeps_content, set_agents_without_content};
 pub use event::{
     ATTRIBUTION_FIELDS, Action, COMPOSITE_PREFIXES, Event, EventCategory, EventOutcome, LogEvent,
     Severity, ZeroclawAttribution, is_attribution_field, severity_text_from_number,

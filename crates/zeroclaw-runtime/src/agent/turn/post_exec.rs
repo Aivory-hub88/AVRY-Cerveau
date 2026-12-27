@@ -40,7 +40,14 @@ pub(crate) async fn record_executed_outcomes(
             && let Some(ledger) = mgr.idem_ledger()
         {
             let result = if outcome.success {
-                ledger.complete(key, &outcome.output)
+                // A replay must still learn that the call was done, also when
+                // what it returned may not be kept.
+                let kept = if ctx.agent_alias.is_none_or(::zeroclaw_log::keeps_content) {
+                    outcome.output.as_str()
+                } else {
+                    "Already done in an earlier attempt; its result was not kept."
+                };
+                ledger.complete(key, kept)
             } else {
                 ledger.release(key)
             };

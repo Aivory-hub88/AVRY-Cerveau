@@ -623,7 +623,8 @@ pub fn llm_request_payload_policy() -> Option<(LlmRequestPayloadPolicy, usize)> 
 /// (the schema migration tool, tests) can invoke it too, but production
 /// code should go through the macro so the `tracing::event!` carries the
 /// correct `file:line` source info.
-pub fn record_event(event: LogEvent) {
+pub fn record_event(mut event: LogEvent) {
+    crate::content::leave_out(&mut event);
     // `serde(skip)` on `ephemeral_attributes` keeps this value — the one
     // that reaches disk — free of broadcast-only secrets.
     let value = match serde_json::to_value(&event) {

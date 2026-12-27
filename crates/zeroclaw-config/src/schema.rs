@@ -4688,6 +4688,23 @@ pub struct AliasedAgentConfig {
     #[tab(Bundles)]
     #[serde(default)]
     pub acp_enable_mcp: bool,
+    /// Cerveau: whether what is said in this agent's webhook turns is kept
+    /// after the turn. Default `true` is the behaviour before this field.
+    /// Set `false` for an agent that works on a customer's own documents:
+    /// - the turn is not distilled into long-term memory or the graph;
+    /// - log events keep names, ids, sizes and outcomes, but no questions,
+    ///   tool input or output, answers or error texts;
+    /// - the tool-idempotency ledger keeps that a call was done, not what it
+    ///   returned.
+    ///
+    /// Not covered, so do not grant them to such an agent: tools that store
+    /// things themselves (`memory_store`, `graph_remember`) and tools that wait
+    /// for an approval, which must keep their arguments until it is given.
+    /// Chat channels and sessions with an `X-Session-Id` keep their history.
+    /// Read at startup and on reload.
+    #[tab(Memory)]
+    #[serde(default = "default_true")]
+    pub keep_content: bool,
     /// Cron job aliases. Each entry references `cron[key]`, a declarative
     /// scheduled job invoked by the scheduler on its configured trigger.
     /// When the cron fires, this agent is the actor that executes the job.
@@ -4839,6 +4856,7 @@ impl Default for AliasedAgentConfig {
             knowledge_bundles: Vec::new(),
             mcp_bundles: Vec::new(),
             acp_enable_mcp: false,
+            keep_content: true,
             cron_jobs: Vec::new(),
             tts_provider: crate::providers::TtsProviderRef::default(),
             transcription_provider: crate::providers::TranscriptionProviderRef::default(),
@@ -5739,6 +5757,15 @@ impl Config {
             Some(agent) => self.mcp_servers_for_bundles(&agent.mcp_bundles),
             None => Vec::new(),
         }
+    }
+
+    /// Cerveau: aliases of the agents with `keep_content = false`, for
+    /// `zeroclaw_log::set_agents_without_content`.
+    pub fn agents_without_content(&self) -> impl Iterator<Item = &str> {
+        self.agents
+            .iter()
+            .filter(|(_, agent)| !agent.keep_content)
+            .map(|(alias, _)| alias.as_str())
     }
 
     /// Cerveau (Phase 4.1 — Composio-as-MCP, ADR-002 D2 extension): like

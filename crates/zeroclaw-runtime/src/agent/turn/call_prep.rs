@@ -1588,6 +1588,61 @@ mod tests {
         );
     }
 
+    /// Cerveau: `keep_content = false` keeps that a call was done, not what it
+    /// returned; every other agent still gets its result back on a replay.
+    #[tokio::test]
+    async fn ledger_leaves_out_the_result_of_an_agent_that_keeps_no_content() {
+        use crate::approval::ApprovalManagerCerveauExt;
+        use crate::control_plane::tool_idem::{Claim, ToolIdemLedger};
+
+        let observer = NoopObserver;
+        let pacing = PacingConfig::default();
+        let (tx, _rx) = mpsc::channel(8);
+        let ledger = Arc::new(ToolIdemLedger::new_in_memory().unwrap());
+        let mgr = crate::approval::ApprovalManager::for_non_interactive(
+            &zeroclaw_config::schema::RiskProfileConfig::default(),
+        )
+        .with_risk_taxonomy(Default::default(), Some(Arc::clone(&ledger)), None);
+        ::zeroclaw_log::set_agents_without_content(["ledger-documents"]);
+
+        let mut kept = Vec::new();
+        for alias in ["ledger-documents", "ledger-other"] {
+            let ctx = TurnCtx {
+                agent_alias: Some(alias),
+                ..lifecycle_ctx(&observer, &pacing, &tx, Some(&mgr), None)
+            };
+            assert_eq!(ledger.claim(alias).unwrap(), Claim::Claimed);
+            record_executed_outcomes(
+                &ctx,
+                &[0],
+                &[parsed_call("read_doc", serde_json::json!({}), "call-1")],
+                &[None],
+                vec![ToolExecutionOutcome {
+                    output: "salary of Sari".to_string(),
+                    attachments: Vec::new(),
+                    output_data: None,
+                    success: true,
+                    error_reason: None,
+                    duration: Duration::ZERO,
+                    receipt: None,
+                }],
+                &[Some(alias.to_string())],
+                &mut [None],
+                0,
+            )
+            .await;
+            kept.push(ledger.claim(alias).unwrap());
+        }
+        ::zeroclaw_log::set_agents_without_content(Vec::<String>::new());
+
+        assert!(
+            matches!(&kept[0], Claim::AlreadyDone(out) if !out.contains("Sari") && !out.is_empty()),
+            "{:?}",
+            kept[0]
+        );
+        assert_eq!(kept[1], Claim::AlreadyDone("salary of Sari".to_string()));
+    }
+
     #[tokio::test]
     async fn approval_cancellation_abandons_retained_and_waiting_calls_once() {
         use crate::rpc::approval_channel::RpcApprovalChannel;
