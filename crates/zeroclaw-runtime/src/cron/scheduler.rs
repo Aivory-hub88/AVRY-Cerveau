@@ -3466,6 +3466,7 @@ mod tests {
                         active_agents: None,
                         space_id: None,
                         provider_key: None,
+                        document_pass: None,
                     }))
                 } else {
                     None

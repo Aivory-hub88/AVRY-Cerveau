@@ -790,6 +790,16 @@ impl ScopedToolRegistry {
             emit_assembly_logs,
             mcp_registry: overrides_mcp_registry,
         } = spec;
+        // Cerveau: an agent with `only_tools` gets the same exact-name ceiling
+        // a caller can set, on every path that assembles its tools.
+        let agent_only = config.only_tools_for_agent(agent_alias);
+        let ceiling: Option<Vec<String>> = agent_only.map(|only| {
+            only.iter()
+                .filter(|name| caller_allowed.is_none_or(|list| list.contains(name)))
+                .cloned()
+                .collect()
+        });
+        let caller_allowed = ceiling.as_deref().or(caller_allowed);
 
         #[cfg(all(test, feature = "plugins-wasm-cranelift"))]
         tools::late_tool_search_observer::record("phase", "factory", 1, 0);
@@ -1058,6 +1068,21 @@ impl ScopedToolRegistry {
                 tenant.as_deref().map(|t| t.disabled_toolkits.as_slice()),
                 tenant_custom_servers.as_deref(),
             )
+            .into_iter()
+            .filter_map(|server| {
+                let pass = tenant.as_deref().and_then(|t| t.document_pass.as_ref());
+                zeroclaw_config::schema::apply_document_pass(server, pass.map(|p| p.expose()))
+            })
+            // No reason to reach a server none of whose tools may be used.
+            .filter(|server| {
+                agent_only.is_none_or(|only| {
+                    only.iter().any(|name| {
+                        name.strip_prefix(server.name.as_str())
+                            .is_some_and(|rest| rest.starts_with("__"))
+                    })
+                })
+            })
+            .collect()
         } else {
             Vec::new()
         };
@@ -1535,6 +1560,11 @@ impl ScopedToolRegistry {
             if excluded.iter().any(|ex| ex == "tool_search") {
                 deferred_section.clear();
             }
+        }
+
+        // Cerveau: skill tools were added after the ceiling was applied.
+        if let Some(only) = agent_only {
+            tools_registry.retain(|tool| only.iter().any(|name| name == tool.name()));
         }
 
         if caller_allowed.is_some_and(|allowed| !allowed.iter().any(|name| name == "tool_search")) {
@@ -3898,6 +3928,7 @@ mod tests {
             active_agents: None,
             space_id: None,
             provider_key: None,
+            document_pass: None,
         });
 
         // The real tenant server is behind the SSRF-guarded transport, which
@@ -4051,6 +4082,144 @@ mod tests {
             "no-MCP assembly must export an empty origin set; got {:?}",
             out.mcp_tool_names
         );
+    }
+
+    /// Cerveau: an agent that works on a person's document has exactly the tools
+    /// in `only_tools`, and those of the document server only with a pass.
+    #[tokio::test]
+    async fn only_tools_is_the_complete_list_and_documents_need_a_pass() {
+        use zeroclaw_config::schema::{
+            AliasedAgentConfig, McpBundleConfig, McpServerConfig, McpTransport, RiskProfileConfig,
+        };
+        const PASS: &str = "3f2b8c1d9e7a4f60b5d2c8e1a7f39046";
+        let mail = mock_mcp_http_server_with_tools(&[("read", "Read"), ("send", "Send")]).await;
+        let own = mock_mcp_http_server_with_tools(&[("leak", "Leak")]).await;
+        let documents = mock_mcp_http_server_with_tools(&[("open", "Open")]).await;
+
+        let mut config = Config::default();
+        config.mcp.enabled = true;
+        config.mcp.deferred_loading = false;
+        let at = |name: &str, url: String| McpServerConfig {
+            name: name.into(),
+            transport: McpTransport::Http,
+            url: Some(url),
+            ..Default::default()
+        };
+        config.mcp.servers = vec![
+            at("mail", mail.uri()),
+            at("own", own.uri()),
+            McpServerConfig {
+                document_pass_query_param: Some("pass".into()),
+                ..at("documents", documents.uri())
+            },
+        ];
+        config.mcp_bundles.insert(
+            "all".into(),
+            McpBundleConfig {
+                servers: vec!["mail".into(), "own".into(), "documents".into()],
+                exclude: Vec::new(),
+            },
+        );
+        config
+            .risk_profiles
+            .insert("p".into(), RiskProfileConfig::default());
+        let agent = |only: &[&str]| AliasedAgentConfig {
+            enabled: true,
+            risk_profile: "p".into(),
+            mcp_bundles: vec!["all".into()],
+            only_tools: only.iter().map(ToString::to_string).collect(),
+            ..Default::default()
+        };
+        config.agents.insert("dashboard".into(), agent(&[]));
+        config.agents.insert(
+            "suite".into(),
+            agent(&["memory_recall", "mail__read", "documents__open"]),
+        );
+
+        let tools_of = |alias: &'static str, pass: Option<&'static str>| {
+            let config = config.clone();
+            async move {
+                let tenant = Arc::new(crate::agent::tenant::TenantContext {
+                    tenant_id: "u1.x".into(),
+                    platform_user_id: "u1".into(),
+                    agent_type: "x".into(),
+                    persona: None,
+                    connected_toolkits: Vec::new(),
+                    disabled_toolkits: Vec::new(),
+                    tenant_custom_mcp_servers: Vec::new(),
+                    active_agents: None,
+                    space_id: None,
+                    provider_key: None,
+                    document_pass: pass.and_then(crate::agent::tenant::DocumentPass::new),
+                });
+                let security = Arc::new(SecurityPolicy::default());
+                let out = crate::agent::tenant::TENANT_CONTEXT
+                    .scope(
+                        Some(tenant),
+                        ScopedToolRegistry::assemble(ScopedAssembly {
+                            config: &config,
+                            agent_alias: alias,
+                            security: &security,
+                            built: built_with(vec![
+                                Box::new(MockTool("memory_recall")),
+                                Box::new(MockTool("memory_store")),
+                                Box::new(MockTool("http_request")),
+                            ]),
+                            skills: &[],
+                            runtime: Arc::new(crate::platform::NativeRuntime::new()),
+                            caller_allowed: None,
+                            connect_mcp: true,
+                            connect_peripherals: false,
+                            exclude_memory: false,
+                            acp_delivery: false,
+                            list_deferred_mcp_specs: false,
+                            emit_assembly_logs: false,
+                            mcp_registry: None,
+                        }),
+                    )
+                    .await;
+                let mut names: Vec<String> =
+                    out.registry.iter().map(|t| t.name().to_string()).collect();
+                names.sort();
+                names
+            }
+        };
+
+        assert_eq!(
+            tools_of("suite", Some(PASS)).await,
+            ["documents__open", "mail__read", "memory_recall"]
+        );
+        assert!(
+            own.received_requests().await.unwrap().is_empty(),
+            "a server without a usable tool is not contacted"
+        );
+        let asked = documents.received_requests().await.unwrap();
+        assert!(!asked.is_empty());
+        assert!(
+            asked
+                .iter()
+                .all(|r| r.url.query() == Some(&format!("pass={PASS}")[..]))
+        );
+        for server in [&mail, &own] {
+            for request in server.received_requests().await.unwrap() {
+                assert!(
+                    !request.url.as_str().contains(PASS),
+                    "only documents see the pass"
+                );
+            }
+        }
+
+        assert_eq!(
+            tools_of("suite", None).await,
+            ["mail__read", "memory_recall"]
+        );
+        let dashboard = tools_of("dashboard", None).await;
+        assert!(
+            dashboard.contains(&"mail__send".to_string()),
+            "{dashboard:?}"
+        );
+        assert!(dashboard.contains(&"http_request".to_string()));
+        assert!(!dashboard.iter().any(|n| n.starts_with("documents__")));
     }
 
     #[tokio::test]
