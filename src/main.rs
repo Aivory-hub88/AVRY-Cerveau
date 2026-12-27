@@ -10445,6 +10445,7 @@ async fn async_main_inner(command: clap::Command) -> Result<()> {
             );
         }
     }
+    zeroclaw_log::set_agents_without_content(config.agents_without_content());
     #[cfg(feature = "agent-runtime")]
     observability::runtime_trace::init_from_config(&config.observability, &config.data_dir);
     // Must follow the trace sink init above, or the record has no destination.
@@ -12303,6 +12304,9 @@ async fn async_main_inner(command: clap::Command) -> Result<()> {
                             })?,
                         ));
                         current_config = Box::pin(Config::load_or_init()).await?;
+                        zeroclaw_log::set_agents_without_content(
+                            current_config.agents_without_content(),
+                        );
                         #[cfg(feature = "agent-runtime")]
                         observability::runtime_trace::init_from_config(
                             &current_config.observability,

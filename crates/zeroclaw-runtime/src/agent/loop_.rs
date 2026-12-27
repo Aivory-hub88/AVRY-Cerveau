@@ -4693,6 +4693,7 @@ async fn process_message_inner(
             should_consolidate(config.memory.consolidation_sample_rate, rand::random());
         if let Ok(ref assistant_reply) = turn_outcome
             && config.memory.auto_save
+            && agent.keep_content
             && config.memory.consolidation_enabled
             && consolidation_sampled_in
             && !smalltalk
@@ -21533,6 +21534,93 @@ This is an example, not an invocation."#;
             "run and process_message must both resolve runtime_profiles.*.max_tool_iterations \
              before provider setup; observed {seen:?}"
         );
+    }
+
+    /// Cerveau: a tenant turn is distilled into memory by a second model call
+    /// after the answer. `keep_content = false` must leave that call out.
+    #[tokio::test]
+    async fn tenant_turn_is_not_distilled_when_the_agent_keeps_no_content() {
+        use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
+        use zeroclaw_config::schema::{
+            AliasedAgentConfig, ModelProviderConfig, OllamaModelProviderConfig, RiskProfileConfig,
+        };
+
+        let mut calls = Vec::new();
+        for keep_content in [true, false] {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "choices": [{"message": {"role": "assistant", "content": "The total is 270."}}]
+                })))
+                .mount(&server)
+                .await;
+            let tmp = tempfile::tempdir().unwrap();
+            let mut config = zeroclaw_config::schema::Config {
+                data_dir: tmp.path().to_path_buf(),
+                config_path: tmp.path().join("config.toml"),
+                ..Default::default()
+            };
+            config.memory.auto_save = true;
+            config.providers.models.ollama.insert(
+                "default".to_string(),
+                OllamaModelProviderConfig {
+                    base: ModelProviderConfig {
+                        model: Some("m".to_string()),
+                        uri: Some(server.uri()),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+            );
+            config.agents.insert(
+                "documents".to_string(),
+                AliasedAgentConfig {
+                    model_provider: "ollama.default".into(),
+                    risk_profile: "default".into(),
+                    keep_content,
+                    ..Default::default()
+                },
+            );
+            config
+                .risk_profiles
+                .insert("default".to_string(), RiskProfileConfig::default());
+            let tenant = Arc::new(crate::agent::tenant::TenantContext {
+                tenant_id: "u1.documents".to_string(),
+                platform_user_id: "u1".to_string(),
+                agent_type: "documents".to_string(),
+                persona: None,
+                connected_toolkits: Vec::new(),
+                disabled_toolkits: Vec::new(),
+                tenant_custom_mcp_servers: Vec::new(),
+                active_agents: None,
+                space_id: None,
+                provider_key: None,
+            });
+            crate::agent::tenant::TENANT_CONTEXT
+                .scope(
+                    Some(tenant),
+                    super::process_message(
+                        config,
+                        "documents",
+                        "What is the total of North in this sheet?",
+                        None,
+                        TurnOrigin::SubTurn,
+                        None,
+                    ),
+                )
+                .await
+                .expect("turn should succeed");
+            // The distilling runs in the background.
+            for _ in 0..20 {
+                if server.received_requests().await.unwrap_or_default().len() > 1 {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            calls.push(server.received_requests().await.unwrap_or_default().len());
+        }
+        assert!(calls[0] > 1, "kept by default: {calls:?}");
+        assert_eq!(calls[1], 1, "only the answer itself: {calls:?}");
     }
 
     #[tokio::test]
