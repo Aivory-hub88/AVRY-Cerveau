@@ -4705,6 +4705,15 @@ pub struct AliasedAgentConfig {
     #[tab(Memory)]
     #[serde(default = "default_true")]
     pub keep_content: bool,
+    /// Cerveau: when not empty, the complete list of tools this agent can
+    /// have, by exact name (`<server>__<tool>` for MCP). Unlike a risk
+    /// profile's `allowed_tools`, which admits every MCP tool of a granted
+    /// server, a tool that is not named here does not exist for the agent:
+    /// not a built-in, not a new tool of a granted server, not one that comes
+    /// with the tenant's agent type, own MCP servers or skills. It only takes
+    /// away; the risk profile still decides on what is left.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub only_tools: Vec<String>,
     /// Cron job aliases. Each entry references `cron[key]`, a declarative
     /// scheduled job invoked by the scheduler on its configured trigger.
     /// When the cron fires, this agent is the actor that executes the job.
@@ -4857,6 +4866,7 @@ impl Default for AliasedAgentConfig {
             mcp_bundles: Vec::new(),
             acp_enable_mcp: false,
             keep_content: true,
+            only_tools: Vec::new(),
             cron_jobs: Vec::new(),
             tts_provider: crate::providers::TtsProviderRef::default(),
             transcription_provider: crate::providers::TranscriptionProviderRef::default(),
@@ -5757,6 +5767,16 @@ impl Config {
             Some(agent) => self.mcp_servers_for_bundles(&agent.mcp_bundles),
             None => Vec::new(),
         }
+    }
+
+    /// Cerveau: the complete list of tools an agent can have, or `None` when
+    /// `only_tools` is not set and its risk profile alone decides.
+    #[must_use]
+    pub fn only_tools_for_agent(&self, agent_alias: &str) -> Option<&[String]> {
+        self.agents
+            .get(agent_alias)
+            .map(|agent| agent.only_tools.as_slice())
+            .filter(|tools| !tools.is_empty())
     }
 
     /// Cerveau: aliases of the agents with `keep_content = false`, for
@@ -6676,6 +6696,14 @@ pub struct McpServerConfig {
     /// unset for servers that are not per-tenant (e.g. `n8n-mcp`).
     #[serde(default)]
     pub tenant_entity_query_param: Option<String>,
+    /// Cerveau: name of a URL query parameter that carries the
+    /// `X-Document-Pass` of the request, for a server that opens one document
+    /// for the length of one question. Such a server is connected only in a
+    /// turn that came with a pass, so the agent has none of its tools on any
+    /// other surface. The pass comes from the authenticated request, never
+    /// from agent output or message content.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document_pass_query_param: Option<String>,
     /// Cerveau (enterprise-hardening: OfficeCLI/MCP-stdio per-tenant
     /// workspace isolation): a directory template for a stdio-transport
     /// server whose tool calls should be filesystem-confined per tenant
@@ -6793,6 +6821,7 @@ impl Default for McpServerConfig {
             pinned_resources: Vec::new(),
             tls_ca_cert_path: None,
             tenant_entity_query_param: None,
+            document_pass_query_param: None,
             tenant_workspace_root: None,
             tenant_workspace_dir: None,
             requires_composio_toolkit: None,
@@ -17143,6 +17172,25 @@ pub fn apply_tenant_entity_scoping(
     let url = server.url.as_ref()?;
     let mut parsed = url::Url::parse(url).ok()?;
     parsed.query_pairs_mut().append_pair(&param, user_id);
+    server.url = Some(parsed.into());
+    Some(server)
+}
+
+/// Give a server that opens one document (`document_pass_query_param`) the
+/// pass of this request. Without a pass, or with a url that does not parse, it
+/// is dropped: fail closed, like [`apply_tenant_entity_scoping`]. Any other
+/// server passes through unchanged and never sees the pass.
+#[must_use]
+pub fn apply_document_pass(
+    mut server: McpServerConfig,
+    pass: Option<&str>,
+) -> Option<McpServerConfig> {
+    let Some(param) = server.document_pass_query_param.clone() else {
+        return Some(server);
+    };
+    let pass = pass?;
+    let mut parsed = url::Url::parse(server.url.as_ref()?).ok()?;
+    parsed.query_pairs_mut().append_pair(&param, pass);
     server.url = Some(parsed.into());
     Some(server)
 }

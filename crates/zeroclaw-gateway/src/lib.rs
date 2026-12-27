@@ -4902,7 +4902,11 @@ async fn webhook_prelude(
                             return Err((StatusCode::BAD_REQUEST, err));
                         }
                     };
-                    Some(tenant::build_tenant_context_with_active(
+                    let Ok(document_pass) = tenant::parse_document_pass(headers) else {
+                        let err = serde_json::json!({ "error": "Invalid X-Document-Pass" });
+                        return Err((StatusCode::BAD_REQUEST, err));
+                    };
+                    let mut ctx = tenant::build_tenant_context_with_active(
                         &sel,
                         persona.as_deref(),
                         connected_toolkits,
@@ -4911,7 +4915,11 @@ async fn webhook_prelude(
                         tenant::parse_active_agents(headers),
                         space_id,
                         tenant::parse_provider_key(headers),
-                    ))
+                    );
+                    if document_pass.is_some() {
+                        std::sync::Arc::make_mut(&mut ctx).document_pass = document_pass;
+                    }
+                    Some(ctx)
                 }
                 Err(e) => {
                     ::zeroclaw_log::record!(

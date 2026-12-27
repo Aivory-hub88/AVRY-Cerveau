@@ -4673,6 +4673,7 @@ mod tests {
                 active_agents: None,
                 space_id: None,
                 provider_key: None,
+                document_pass: None,
             })
         });
         let cell = room.then(|| Arc::new(parking_lot::Mutex::new(Vec::new())));
@@ -4746,6 +4747,7 @@ mod tests {
                     active_agents: None,
                     space_id: None,
                     provider_key: None,
+                    document_pass: None,
                 })
             });
             crate::agent::tenant::TENANT_CONTEXT.sync_scope(tenant_ctx, || {
@@ -4812,6 +4814,7 @@ mod tests {
             active_agents: None,
             space_id: None,
             provider_key: None,
+            document_pass: None,
         }));
         let room = Some(Arc::new(parking_lot::Mutex::new(Vec::new())));
         let built = crate::agent::tenant::TENANT_CONTEXT.sync_scope(tenant_ctx, || {

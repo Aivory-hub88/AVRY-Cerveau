@@ -358,6 +358,7 @@ pub fn build_tenant_context_with_active(
         active_agents,
         space_id,
         provider_key,
+        document_pass: None,
     })
 }
 
@@ -405,6 +406,22 @@ pub fn parse_provider_key(
     } else {
         None
     }
+}
+
+/// Parse Aivory Suite's `X-Document-Pass`: the right to open one document for
+/// this question. Strict: a value that is not a pass fails the turn, instead of
+/// starting an agent that cannot see the document it is asked about.
+pub fn parse_document_pass(
+    headers: &HeaderMap,
+) -> Result<Option<zeroclaw_runtime::agent::tenant::DocumentPass>, ()> {
+    let Some(raw) = headers.get("X-Document-Pass") else {
+        return Ok(None);
+    };
+    raw.to_str()
+        .ok()
+        .and_then(zeroclaw_runtime::agent::tenant::DocumentPass::new)
+        .map(Some)
+        .ok_or(())
 }
 
 /// Max entries honoured from `X-Active-Agents` (there are six product types;
@@ -1053,6 +1070,29 @@ mod tests {
         }
         assert!(parse_provider_key(&headers(&[("x-provider-key", " ")])).is_none());
         assert!(parse_provider_key(&headers(&[])).is_none());
+    }
+
+    #[test]
+    fn a_document_pass_is_checked_and_never_printed() {
+        let pass = "3f2b8c1d9e7a4f60b5d2c8e1a7f39046";
+        let got = parse_document_pass(&headers(&[("x-document-pass", pass)]))
+            .expect("valid")
+            .expect("present");
+        assert_eq!(got.expose(), pass);
+        assert!(!format!("{got:?}").contains(pass));
+        assert_eq!(parse_document_pass(&headers(&[])), Ok(None));
+        for bad in [
+            "",
+            "short",
+            "3f2b8c1d9e7a4f60&user_id=other",
+            &"a".repeat(129),
+        ] {
+            assert_eq!(
+                parse_document_pass(&headers(&[("x-document-pass", bad)])),
+                Err(()),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

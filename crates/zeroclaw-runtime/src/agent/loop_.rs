@@ -8644,6 +8644,7 @@ mod tests {
                 active_agents: None,
                 space_id: None,
                 provider_key: None,
+                document_pass: None,
             }))
         };
         let cognee = |auto_recall: bool, base_url: String| zeroclaw_config::schema::CogneeConfig {
@@ -21595,6 +21596,7 @@ This is an example, not an invocation."#;
                 active_agents: None,
                 space_id: None,
                 provider_key: None,
+                document_pass: None,
             });
             crate::agent::tenant::TENANT_CONTEXT
                 .scope(

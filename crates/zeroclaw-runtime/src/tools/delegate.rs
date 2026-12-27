@@ -386,6 +386,8 @@ pub(super) fn delegate_tenant_overlay(
             active_agents: parent.active_agents.clone(),
             space_id: parent.space_id.clone(),
             provider_key: parent.provider_key.clone(),
+            // The document was opened for the agent that was asked, not for a teammate.
+            document_pass: None,
         })
     } else {
         parent
@@ -27854,6 +27856,7 @@ command = "rm independent-delegate-marker"
             active_agents: None,
             space_id: None,
             provider_key: None,
+            document_pass: None,
         }))
     }
 
@@ -28345,6 +28348,7 @@ command = "rm independent-delegate-marker"
             active_agents: active,
             space_id: None,
             provider_key: None,
+            document_pass: None,
         }))
     }
 

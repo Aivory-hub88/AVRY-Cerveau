@@ -52,6 +52,34 @@ impl std::fmt::Debug for TenantProviderKey {
     }
 }
 
+/// The right to open one document for the length of one question, supplied by
+/// Aivory Suite with the request. Never logged: `Debug` is redacted.
+#[derive(Clone, PartialEq, Eq)]
+pub struct DocumentPass(Arc<str>);
+
+impl DocumentPass {
+    /// `None` unless the value has the shape of a pass: 16 to 128 letters,
+    /// digits, `-` or `_`.
+    pub fn new(pass: impl AsRef<str>) -> Option<Self> {
+        let pass = pass.as_ref().trim();
+        let plausible = (16..=128).contains(&pass.len())
+            && pass
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
+        plausible.then(|| Self(Arc::from(pass)))
+    }
+
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for DocumentPass {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DocumentPass(<redacted>)")
+    }
+}
+
 /// Immutable per-turn tenant overlay. Built by the gateway after
 /// authenticating the request and resolving the tenant's persona from the
 /// platform database.
@@ -165,6 +193,10 @@ pub struct TenantContext {
     /// so the tenant's provider account is billed, not Aivory's. `None` is
     /// today's behaviour, bit-for-bit.
     pub provider_key: Option<TenantProviderKey>,
+    /// The document this turn may open, from Aivory Suite's `X-Document-Pass`.
+    /// Only reaches MCP servers with `document_pass_query_param`. `None` on
+    /// every other surface, where those servers are not connected.
+    pub document_pass: Option<DocumentPass>,
 }
 
 /// One tenant-registered MCP server, already decrypted and verified —
@@ -846,6 +878,7 @@ mod tests {
             active_agents: None,
             space_id: None,
             provider_key: key.and_then(TenantProviderKey::new),
+            document_pass: None,
         })
     }
 
@@ -923,6 +956,7 @@ mod tests {
             active_agents: None,
             space_id: None,
             provider_key: None,
+            document_pass: None,
         });
         TENANT_CONTEXT
             .scope(Some(ctx.clone()), async {
@@ -957,6 +991,7 @@ mod tests {
                         active_agents: None,
                         space_id: None,
                         provider_key: None,
+                        document_pass: None,
                     })),
                     "resolvable-empty-persona" => Some(Arc::new(TenantContext {
                         tenant_id: format!("{tenant_id}:{agent_type}"),
@@ -969,6 +1004,7 @@ mod tests {
                         active_agents: None,
                         space_id: None,
                         provider_key: None,
+                        document_pass: None,
                     })),
                     _ => None,
                 }
@@ -1037,6 +1073,7 @@ mod tests {
             active_agents: None,
             space_id: None,
             provider_key: None,
+            document_pass: None,
         };
         let configs = ctx.custom_mcp_server_configs();
         assert_eq!(configs.len(), 1);
@@ -1075,6 +1112,7 @@ mod tests {
             active_agents: None,
             space_id: None,
             provider_key: None,
+            document_pass: None,
         };
         assert_eq!(
             ctx.custom_mcp_server_configs()[0].transport,
@@ -1098,6 +1136,7 @@ mod tests {
             active_agents: None,
             space_id: None,
             provider_key: None,
+            document_pass: None,
         };
         assert!(ctx.custom_mcp_server_configs()[0].headers.is_empty());
     }
@@ -1115,6 +1154,7 @@ mod tests {
             active_agents: None,
             space_id: None,
             provider_key: None,
+            document_pass: None,
         };
         assert!(ctx.is_tenant_custom_mcp_tool("tenant_orders__get_order"));
         assert!(!ctx.is_tenant_custom_mcp_tool("tenant_other__get_order"));
@@ -1155,6 +1195,7 @@ mod tests {
             active_agents: None,
             space_id: None,
             provider_key: None,
+            document_pass: None,
         };
         // The real thing: exempt from the hard floor.
         assert!(!ctx.is_tenant_custom_mcp_tool("tenant_aivory-mail__send_mail"));
@@ -1183,6 +1224,7 @@ mod tests {
             active_agents: None,
             space_id: None,
             provider_key: None,
+            document_pass: None,
         };
         assert!(ctx.is_tenant_custom_mcp_tool("tenant_aivory-mail__send_mail"));
     }
@@ -1210,6 +1252,7 @@ mod tests {
             active_agents: None,
             space_id: None,
             provider_key: None,
+            document_pass: None,
         };
 
         let ctx = ctx_with(odoo("https://odoo-mcp.aivory.uk/mcp?token=abc"));
@@ -1368,6 +1411,7 @@ mod tests {
             active_agents: None,
             space_id: None,
             provider_key: None,
+            document_pass: None,
         }
     }
 

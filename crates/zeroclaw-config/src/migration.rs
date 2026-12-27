@@ -1095,6 +1095,7 @@ const V3_AGENT_FIELDS: &[&str] = &[
     "mcp_bundles",
     "memory",
     "model_provider",
+    "only_tools",
     "precheck",
     "risk_profile",
     "runtime_profile",
@@ -7706,6 +7707,33 @@ mention_only = false
             toml::from_str("[agents.a]\n[agents.b]\nkeep_content = false\n").unwrap();
         assert!(config.agents["a"].keep_content);
         assert_eq!(config.agents_without_content().collect::<Vec<_>>(), ["b"]);
+    }
+
+    /// Cerveau: without `only_tools` the risk profile alone decides, as before.
+    #[test]
+    fn only_tools_is_off_unless_it_names_something() {
+        let config: crate::schema::Config =
+            toml::from_str("[agents.a]\n[agents.b]\nonly_tools = [\"memory_recall\"]\n").unwrap();
+        assert_eq!(config.only_tools_for_agent("a"), None);
+        assert_eq!(config.only_tools_for_agent("none"), None);
+        assert_eq!(config.only_tools_for_agent("b").unwrap(), ["memory_recall"]);
+    }
+
+    /// Cerveau: a document server needs a pass; no other server ever gets it.
+    #[test]
+    fn a_document_pass_reaches_only_the_server_that_asks_for_it() {
+        use crate::schema::{McpServerConfig, apply_document_pass};
+        let server = |param: Option<&str>, url: &str| McpServerConfig {
+            url: Some(url.into()),
+            document_pass_query_param: param.map(Into::into),
+            ..Default::default()
+        };
+        let open = apply_document_pass(server(Some("pass"), "http://h/mcp"), Some("p1")).unwrap();
+        assert_eq!(open.url.unwrap(), "http://h/mcp?pass=p1");
+        assert!(apply_document_pass(server(Some("pass"), "http://h/mcp"), None).is_none());
+        assert!(apply_document_pass(server(Some("pass"), "not a url"), Some("p1")).is_none());
+        let other = apply_document_pass(server(None, "http://h/mcp"), Some("p1")).unwrap();
+        assert_eq!(other.url.unwrap(), "http://h/mcp");
     }
 
     /// `V3_AGENT_FIELDS` names exactly the keys a current agent accepts.

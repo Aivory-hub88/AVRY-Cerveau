@@ -24,7 +24,9 @@ use axum::response::IntoResponse;
 use serde::Deserialize;
 
 use crate::{AdminReloadGate, AppState, admin_reload_gate};
-use zeroclaw_config::schema::{apply_composio_auth_header, apply_tenant_entity_scoping};
+use zeroclaw_config::schema::{
+    apply_composio_auth_header, apply_document_pass, apply_tenant_entity_scoping,
+};
 
 type JsonErr = (StatusCode, Json<serde_json::Value>);
 
@@ -324,7 +326,10 @@ pub(crate) async fn execute_approved_tool(
         });
     };
     let principal = (!row.principal.is_empty()).then_some(row.principal.as_str());
-    let Some(scoped_server) = apply_tenant_entity_scoping(server_config, principal) else {
+    // A document pass ends with its question, so nothing can be run on it later.
+    let scoped = apply_document_pass(server_config, None)
+        .and_then(|server| apply_tenant_entity_scoping(server, principal));
+    let Some(scoped_server) = scoped else {
         return serde_json::json!({
             "success": false,
             "error": "server is tenant-gated but this row has no principal, or its url \

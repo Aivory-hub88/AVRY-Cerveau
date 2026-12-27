@@ -144,6 +144,7 @@ pub mod approval {
                     unavailable_reason: None,
                 }],
                 provider_key: None,
+                document_pass: None,
             })
         }
 

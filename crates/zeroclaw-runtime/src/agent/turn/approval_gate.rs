@@ -1113,6 +1113,7 @@ mod cerveau_tests {
             active_agents: None,
             space_id: None,
             provider_key: None,
+            document_pass: None,
         });
         let turn_origin = Arc::new(TurnOriginContext {
             session_id: Some("sess-1".to_string()),
