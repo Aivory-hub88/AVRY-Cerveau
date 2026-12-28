@@ -17,6 +17,9 @@ git remote add upstream https://github.com/zeroclaw-labs/zeroclaw.git
 git fetch upstream --tags
 ```
 
+**Documentation:** [docs/aivory/](docs/aivory/README.md) explains how Aivory uses Cerveau: calling it, setting up
+agents, building and releasing.
+
 **Planning docs** (in the private `AVRY-V2-Main` monorepo): `docs/DEPLOYABLE_AGENT_RUNTIME_PLANNING.md`
 (phased execution plan) and `docs/ADR-001-AIVORY-CERVEAU-PHASE0.md` (fork scope decisions).
 
