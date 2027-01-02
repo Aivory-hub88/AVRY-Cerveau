@@ -10,6 +10,7 @@ mod types;
 
 #[cfg(feature = "plugins-wasm")]
 pub mod outbox;
+mod run_report;
 pub mod scheduler;
 pub mod tenant_sync;
 

@@ -1131,6 +1131,13 @@ async fn execute_and_persist_job(
 
     let started_at = Utc::now();
     let span = zeroclaw_log::attribution_span!(job);
+    // ADR-028: a tenant schedule's firing is recorded on avry-backend, so the
+    // tenant can see that it ran and what came of it. One record per firing,
+    // retries included. Boxed: this future is already deep.
+    let report = super::run_report::RunReport::for_job(job, started_at);
+    if let Some(report) = report.as_ref() {
+        Box::pin(report.started()).await;
+    }
     let (success, output) = Box::pin(execute_job_with_retry(
         &effective_config,
         security,
@@ -1154,6 +1161,9 @@ async fn execute_and_persist_job(
         finished_at,
     ))
     .await;
+    if let Some(report) = report.as_ref() {
+        Box::pin(report.finished(success, &output, finished_at)).await;
+    }
 
     // Release the in-flight lock claimed during selection (`claim_due_jobs`) now
     // that the run (and its reschedule/disable/delete in `persist_job_result`) is
